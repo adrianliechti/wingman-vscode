@@ -52,6 +52,9 @@ export class UtilityModelDefaults implements vscode.Disposable {
 
 		for (const setting of settings) {
 			for (const target of this.staleTargets(setting, registered)) {
+				if (this.disposed) {
+					return;
+				}
 				const value = `${this.vendor}/${defaults[setting]}`;
 				await vscode.workspace.getConfiguration('chat').update(setting, value, target);
 				this.logger.info(`Configured chat.${setting}:`, value);

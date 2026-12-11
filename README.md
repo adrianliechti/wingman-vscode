@@ -17,7 +17,7 @@ With [wingman-agent](https://github.com/adrianliechti/wingman-agent) installed, 
 3. Run **Wingman: Sync Models** from the Command Palette.
 4. Open Copilot Chat and choose a model from the **Wingman** group in the model picker.
 
-Models sync automatically when VS Code starts. Run **Wingman: Sync Models** again after changing your connection settings or the models available on your backend.
+Models sync automatically when VS Code starts with Copilot Chat enabled. If Copilot Chat is disabled or `chat.disableAIFeatures` is on, Wingman skips model sync and hides **Wingman: Sync Models**. Run the command again after changing your connection settings or the models available on your backend.
 
 Using Wingman models in **Copilot harness** sessions requires `chat.agentHost.byokModels.enabled` (experimental). Current VS Code builds enable it by default; check this setting if models are missing from the harness picker. See [VS Code's BYOK documentation](https://code.visualstudio.com/docs/agent-customization/language-models#bring-your-own-language-model-key).
 

@@ -14,12 +14,13 @@ const profileFile = '/User/profiles/work/chatLanguageModels.json';
 type Group = { name: string, vendor: string, apiKey?: string, models?: unknown[], [key: string]: unknown };
 type Uri = { fsPath: string };
 
-function harness(initialGroups: Group[] = [wingmanGroup()]) {
+function harness(initialGroups: Group[] = [wingmanGroup()], { providerPresent = true, aiDisabled = false } = {}) {
 	const files = new Map<string, string>([[defaultFile, JSON.stringify(initialGroups)]]);
 	const extensionSecrets = new Map<string, string>();
 	const nativeSecrets = new Map<string, string>();
 	const state = new Map<string, unknown>();
-	const commands = new Map<string, () => Promise<void>>();
+	const commands = new Map<string, () => Promise<void> | undefined>();
+	const commandContext = new Map<string, unknown>();
 	const messages: string[] = [];
 	const logs: unknown[][] = [];
 	const discoveryHeaders: string[] = [];
@@ -29,11 +30,14 @@ function harness(initialGroups: Group[] = [wingmanGroup()]) {
 	let failGroupWrite = false;
 	let failedFile = defaultFile;
 	let currentFile = defaultFile;
-	let providerPresent = true;
 	let vendorAvailable = true;
 	let providerActivations = 0;
+	let utilityModelInstances = 0;
+	let hostConfigurations = 0;
 	let onExtensionsChanged: (() => void) | undefined;
 	let onModelsChanged: (() => void) | undefined;
+	let onConfigurationChanged: ((event: { affectsConfiguration: (key: string) => boolean }) => void) | undefined;
+	let onDiscovery: ((signal: AbortSignal) => Promise<void>) | undefined;
 	let onSecretCreation: (() => void) | undefined;
 
 	class FileSystemError extends Error { code = 'FileNotFound'; }
@@ -60,11 +64,17 @@ function harness(initialGroups: Group[] = [wingmanGroup()]) {
 			showErrorMessage: async (message: string) => { messages.push(message); },
 		},
 		lm: {
-			onDidChangeChatModels: (callback: () => void) => { onModelsChanged = callback; return disposable; },
+			onDidChangeChatModels: (callback: () => void) => {
+				onModelsChanged = callback;
+				return { dispose() { onModelsChanged = undefined; } };
+			},
 			selectChatModels: async () => [],
 		},
 		workspace: {
-			getConfiguration: () => ({ get: (name: string) => name === 'apiKey' ? apiKey : baseUrl }),
+			getConfiguration: (section: string) => ({
+				get: (name: string) => section === 'chat' ? aiDisabled : name === 'apiKey' ? apiKey : baseUrl,
+			}),
+			onDidChangeConfiguration: (callback: typeof onConfigurationChanged) => { onConfigurationChanged = callback; return disposable; },
 			fs: {
 				readDirectory: async () => files.has(profileFile) ? [['work', 2]] : [],
 				readFile: async (uri: Uri) => {
@@ -84,11 +94,18 @@ function harness(initialGroups: Group[] = [wingmanGroup()]) {
 			},
 		},
 		commands: {
-			registerCommand: (name: string, callback: () => Promise<void>) => {
+			registerCommand: (name: string, callback: () => Promise<void> | undefined) => {
 				commands.set(name, callback);
 				return disposable;
 			},
-			executeCommand: async (command: string, group: Group) => {
+			executeCommand: async (command: string, arg: string | Group, value?: boolean) => {
+				if (command === 'setContext') {
+					assert.strictEqual(typeof arg, 'string');
+					commandContext.set(arg as string, value);
+					return;
+				}
+				assert.strictEqual(typeof arg, 'object');
+				const group = arg as Group;
 				assert.ok(providerActivations > 0, 'activate Copilot before configuring its provider');
 				if (!vendorAvailable) {
 					throw new Error('Vendor customendpoint not found.');
@@ -134,15 +151,16 @@ function harness(initialGroups: Group[] = [wingmanGroup()]) {
 	runInNewContext(readFileSync(filename, 'utf8'), {
 		module: extensionModule, exports: extensionModule.exports,
 		require: (name: string) => name === 'vscode' ? mockVscode : name === './utilityModels'
-			? { UtilityModelDefaults: class { sync() { } dispose() { } } }
+			? { UtilityModelDefaults: class { constructor() { utilityModelInstances++; } sync() { } dispose() { utilityModelInstances--; } } }
 			: name === './agentHost'
-				? { WingmanAgentHost: class { configure() { } dispose() { } } }
+				? { WingmanAgentHost: class { configure() { hostConfigurations++; } dispose() { } } }
 				: name === './chatView'
 					? { chatViewId: 'wingman.chat', WingmanChatView: class { dispose() { } } }
 					: localRequire(name),
-		TextEncoder, TextDecoder, AbortSignal,
-		fetch: async (_url: string, options: { headers: { Authorization: string } }) => {
+		TextEncoder, TextDecoder, AbortController, AbortSignal,
+		fetch: async (_url: string, options: { headers: { Authorization: string }, signal: AbortSignal }) => {
 			discoveryHeaders.push(options.headers.Authorization);
+			await onDiscovery?.(options.signal);
 			return { ok: true, json: async () => ({ data: [{ id: 'gpt-6-sol' }] }) };
 		},
 	}, { filename });
@@ -151,9 +169,17 @@ function harness(initialGroups: Group[] = [wingmanGroup()]) {
 	return {
 		files, state, messages, logs, discoveryHeaders, nativeSecrets,
 		set providerPresent(value: boolean) { providerPresent = value; },
+		set aiDisabled(value: boolean) {
+			aiDisabled = value;
+			onConfigurationChanged?.({ affectsConfiguration: key => key === 'chat.disableAIFeatures' });
+		},
 		set vendorAvailable(value: boolean) { vendorAvailable = value; },
 		extensionsChanged: () => onExtensionsChanged?.(),
 		modelsChanged: () => onModelsChanged?.(),
+		get providerActivations() { return providerActivations; },
+		get utilityModelInstances() { return utilityModelInstances; },
+		get hostConfigurations() { return hostConfigurations; },
+		get syncAvailable() { return commandContext.get('wingman.modelSyncAvailable'); },
 		get secretCreations() { return secretCreations; },
 		set apiKey(value: string) { apiKey = value; },
 		set failSecretCreation(value: boolean) { failSecretCreation = value; },
@@ -161,6 +187,7 @@ function harness(initialGroups: Group[] = [wingmanGroup()]) {
 		set failedFile(value: string) { failedFile = value; },
 		set currentFile(value: string) { currentFile = value; },
 		set onSecretCreation(value: () => void) { onSecretCreation = value; },
+		set onDiscovery(value: (signal: AbortSignal) => Promise<void>) { onDiscovery = value; },
 		sync: () => commands.get('wingman.syncModels')!(),
 		group: (file = defaultFile): Group => JSON.parse(files.get(file)!).find((group: Group) => group.name === 'Wingman'),
 	};
@@ -175,19 +202,55 @@ function wingmanGroup(): Group {
 }
 
 suite('API key sync', () => {
-	test('reports missing Copilot separately from backend failures and retries when enabled', async () => {
-		const app = harness();
-		app.providerPresent = false;
+	test('skips model sync while Copilot is unavailable and starts when enabled', async () => {
+		const app = harness(undefined, { providerPresent: false });
 		await app.sync();
+		assert.strictEqual(app.syncAvailable, false);
+		assert.strictEqual(app.utilityModelInstances, 0);
 		assert.strictEqual(app.discoveryHeaders.length, 0);
-		assert.strictEqual(app.secretCreations, 0);
-		assert.strictEqual(app.messages.length, 1, 'automatic startup should not display a backend warning');
-		assert.ok(app.messages[0].includes('Install or enable GitHub Copilot Chat'));
-		assert.ok(!app.messages[0].includes('Start your Wingman backend'));
+		assert.deepStrictEqual(app.messages, []);
 		app.providerPresent = true;
 		app.extensionsChanged();
 		await new Promise(resolve => setImmediate(resolve));
-		assert.strictEqual(app.secretCreations, 1, 'enabling Copilot automatically retries sync');
+		assert.strictEqual(app.syncAvailable, true);
+		assert.strictEqual(app.secretCreations, 1, 'enabling Copilot starts sync');
+	});
+
+	test('honors the AI setting while keeping the Wingman agent host available', async () => {
+		const app = harness(undefined, { aiDisabled: true });
+		await app.sync();
+		assert.strictEqual(app.syncAvailable, false);
+		assert.strictEqual(app.providerActivations, 0);
+		assert.strictEqual(app.utilityModelInstances, 0);
+		assert.strictEqual(app.hostConfigurations, 1);
+
+		app.aiDisabled = false;
+		await new Promise(resolve => setImmediate(resolve));
+		assert.strictEqual(app.syncAvailable, true);
+		assert.strictEqual(app.providerActivations, 1);
+		assert.strictEqual(app.utilityModelInstances, 1);
+		assert.strictEqual(app.discoveryHeaders.length, 1);
+
+		app.aiDisabled = true;
+		await app.sync();
+		assert.strictEqual(app.syncAvailable, false);
+		assert.strictEqual(app.utilityModelInstances, 0);
+		assert.strictEqual(app.discoveryHeaders.length, 1);
+	});
+
+	test('cancels model discovery when AI is disabled during sync', async () => {
+		const app = harness();
+		const signal = await new Promise<AbortSignal>(resolve => {
+			app.onDiscovery = signal => {
+				resolve(signal);
+				return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+			};
+		});
+		app.aiDisabled = true;
+		assert.strictEqual(signal.aborted, true);
+		await new Promise(resolve => setImmediate(resolve));
+		assert.strictEqual(app.secretCreations, 0);
+		assert.deepStrictEqual(app.messages, []);
 	});
 
 	test('explains unavailable vendors and retries when models become available', async () => {

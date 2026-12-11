@@ -19,62 +19,109 @@ type LanguageModelGroup = {
 	models?: CustomEndpointModel[];
 };
 
+type ModelSync = {
+	utilityModels: UtilityModelDefaults;
+	listener: vscode.Disposable;
+	cancellation: AbortController;
+	waitingForProvider: boolean;
+};
+
 let pendingSync: Promise<void> = Promise.resolve();
 let agentHost: WingmanAgentHost | undefined;
-let waitingForModelProvider = false;
 
 export function activate(context: vscode.ExtensionContext) {
 	const logger = vscode.window.createOutputChannel('Wingman AI', { log: true });
-	const utilityModels = new UtilityModelDefaults(groupVendor, logger);
 	agentHost = new WingmanAgentHost(logger);
 	// The panel shows that it connected, so only a failed start needs a message.
 	const chatView = new WingmanChatView(context.extensionUri, logger, () => agentHost?.start(true, false) ?? Promise.resolve());
+
+	let modelSync: ModelSync | undefined;
 	const retryModelProvider = () => {
-		if (waitingForModelProvider) {
-			waitingForModelProvider = false;
-			void syncModels(context, logger, utilityModels, false);
+		if (modelSync?.waitingForProvider) {
+			modelSync.waitingForProvider = false;
+			void syncModels(context, logger, modelSync, false);
+		}
+	};
+	const disposeModelSync = () => {
+		modelSync?.cancellation.abort();
+		modelSync?.listener.dispose();
+		modelSync?.utilityModels.dispose();
+		modelSync = undefined;
+	};
+	const refreshModelSync = () => {
+		const available = !!getModelProvider();
+		void vscode.commands.executeCommand('setContext', 'wingman.modelSyncAvailable', available);
+		if (available === !!modelSync) {
+			retryModelProvider();
+			return;
+		}
+
+		if (available) {
+			modelSync = {
+				utilityModels: new UtilityModelDefaults(groupVendor, logger),
+				listener: vscode.lm.onDidChangeChatModels(retryModelProvider),
+				cancellation: new AbortController(),
+				waitingForProvider: false,
+			};
+			void syncModels(context, logger, modelSync, false);
+		} else {
+			disposeModelSync();
 		}
 	};
 
 	context.subscriptions.push(
 		logger,
-		utilityModels,
 		agentHost,
 		chatView,
+		{ dispose: disposeModelSync },
 		// The hidden panel keeps its connection, so a running turn is not missed.
 		vscode.window.registerWebviewViewProvider(chatViewId, chatView, { webviewOptions: { retainContextWhenHidden: true } }),
 		vscode.commands.registerCommand('wingman.openChat', () => vscode.commands.executeCommand(`${chatViewId}.focus`)),
 		vscode.commands.registerCommand('wingman.newChat', () => chatView.newChat()),
 		vscode.commands.registerCommand('wingman.chatHistory', () => chatView.showHistory()),
 		vscode.commands.registerCommand('wingman.renameSession', () => chatView.renameSession()),
-		vscode.commands.registerCommand('wingman.syncModels', () => syncModels(context, logger, utilityModels, true)),
+		vscode.commands.registerCommand('wingman.syncModels', () => modelSync && syncModels(context, logger, modelSync, true)),
 		vscode.commands.registerCommand('wingman.startAgentHost', () => agentHost?.start()),
 		vscode.commands.registerCommand('wingman.stopAgentHost', () => agentHost?.stop()),
-		vscode.extensions.onDidChange(retryModelProvider),
-		vscode.lm.onDidChangeChatModels(retryModelProvider),
+		vscode.extensions.onDidChange(refreshModelSync),
+		vscode.workspace.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration('chat.disableAIFeatures')) {
+				refreshModelSync();
+			}
+		}),
 	);
 
 	// One-shot flag from older versions that made sync a write-once operation.
 	void context.globalState.update('wingman.modelsSynced', undefined);
 
-	// Sync on every startup so extension updates, backend model changes and
-	// setting changes all reach the provider group. Unchanged state is
-	// detected against the stored group and not rewritten.
-	void syncModels(context, logger, utilityModels, false);
+	refreshModelSync();
 	void agentHost.configure();
 }
 
 export function deactivate() { return agentHost?.shutdown(); }
 
-function syncModels(context: vscode.ExtensionContext, logger: vscode.LogOutputChannel, utilityModels: UtilityModelDefaults, interactive: boolean): Promise<void> {
+function getModelProvider(): vscode.Extension<unknown> | undefined {
+	if (!vscode.workspace.getConfiguration('chat').get<boolean>('disableAIFeatures')) {
+		return vscode.extensions.getExtension('GitHub.copilot-chat');
+	}
+	return undefined;
+}
+
+function syncModels(context: vscode.ExtensionContext, logger: vscode.LogOutputChannel, modelSync: ModelSync, interactive: boolean): Promise<void> {
 	// The startup sync, the manual command and the retry button can overlap.
 	// Run them one after another so each reports its own outcome and no two
 	// migrations race for the same group.
-	pendingSync = pendingSync.then(() => doSyncModels(context, logger, utilityModels, interactive));
+	pendingSync = pendingSync.then(() => doSyncModels(context, logger, modelSync, interactive));
 	return pendingSync;
 }
 
-async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.LogOutputChannel, utilityModels: UtilityModelDefaults, interactive: boolean): Promise<void> {
+async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.LogOutputChannel, modelSync: ModelSync, interactive: boolean): Promise<void> {
+	const { signal } = modelSync.cancellation;
+	const provider = getModelProvider();
+	if (signal.aborted || !provider) {
+		return;
+	}
+
 	const config = vscode.workspace.getConfiguration('wingman');
 	const baseUrl = config.get<string>('baseUrl', 'http://localhost:4242/v1').replace(/\/+$/, '');
 	const apiKey = config.get<string>('apiKey', '-').trim() || '-';
@@ -82,8 +129,15 @@ async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.Log
 	logger.info('Platform:', baseUrl);
 
 	try {
-		await activateModelProvider();
-		const { models, unmatched } = toCustomEndpointModels(await listModelIds(baseUrl, apiKey), baseUrl);
+		await activateModelProvider(provider, modelSync);
+		if (signal.aborted) {
+			return;
+		}
+		const ids = await listModelIds(baseUrl, apiKey, signal);
+		if (signal.aborted) {
+			return;
+		}
+		const { models, unmatched } = toCustomEndpointModels(ids, baseUrl);
 
 		logger.info('Available models:', models.map(m => m.id).join(', ') || 'none');
 
@@ -96,6 +150,9 @@ async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.Log
 		}
 
 		const { found, updated } = await updateGroupFiles(context, models, apiKey, logger);
+		if (signal.aborted) {
+			return;
+		}
 
 		// A manual sync also seeds the current profile if only other profiles
 		// contain Wingman. Omit the key when probing an existing installation:
@@ -103,6 +160,9 @@ async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.Log
 		const seeded = (found === 0 || interactive) && await seedGroup(context, found === 0 ? apiKey : undefined, models);
 		if (seeded && found > 0) {
 			await updateGroupFiles(context, models, apiKey, logger);
+		}
+		if (signal.aborted) {
+			return;
 		}
 
 		if (found === 0 && !seeded) {
@@ -123,9 +183,9 @@ async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.Log
 			return;
 		}
 
-		await utilityModels.sync(models.map(model => model.id));
+		await modelSync.utilityModels.sync(models.map(model => model.id));
 
-		if (interactive) {
+		if (interactive && !signal.aborted) {
 			const summary = seeded
 				? `added ${models.length} model(s) to the "${groupName}" language model group.`
 				: updated > 0
@@ -134,9 +194,12 @@ async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.Log
 			void vscode.window.showInformationMessage(`Wingman: ${summary}`);
 		}
 	} catch (error) {
+		if (signal.aborted) {
+			return;
+		}
 		let message = error instanceof Error ? error.message : String(error);
 		if (isModelProviderUnavailable(message)) {
-			waitingForModelProvider = true;
+			modelSync.waitingForProvider = true;
 			message = 'VS Code has not registered the Custom Endpoint provider. Enable GitHub Copilot Chat and check that BYOK models are allowed by your Copilot policy, then run Wingman: Sync Models.';
 		}
 
@@ -144,7 +207,7 @@ async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.Log
 
 		if (interactive) {
 			void vscode.window.showErrorMessage(`Wingman: model sync failed — ${message}`);
-		} else if (!waitingForModelProvider && !context.globalState.get<boolean>(syncHintShownKey)) {
+		} else if (!modelSync.waitingForProvider && !context.globalState.get<boolean>(syncHintShownKey)) {
 			// Surface the very first auto-sync failure so a fresh install
 			// is not a silent no-op; afterwards only the log channel reports.
 			void context.globalState.update(syncHintShownKey, true);
@@ -154,26 +217,21 @@ async function doSyncModels(context: vscode.ExtensionContext, logger: vscode.Log
 				retry,
 			).then(choice => {
 				if (choice === retry) {
-					void syncModels(context, logger, utilityModels, true);
+					void syncModels(context, logger, modelSync, true);
 				}
 			});
 		}
 	}
 }
 
-async function activateModelProvider(): Promise<void> {
-	const copilot = vscode.extensions.getExtension('GitHub.copilot-chat');
-	if (!copilot) {
-		waitingForModelProvider = true;
-		throw new Error('Install or enable GitHub Copilot Chat (GitHub.copilot-chat) to use Wingman models in Copilot. The Wingman agent host can be used independently.');
-	}
+async function activateModelProvider(provider: vscode.Extension<unknown>, modelSync: ModelSync): Promise<void> {
 	try {
-		await copilot.activate();
+		await provider.activate();
 	} catch (error) {
-		waitingForModelProvider = true;
+		modelSync.waitingForProvider = true;
 		throw new Error(`Could not activate GitHub Copilot Chat: ${error instanceof Error ? error.message : String(error)}. Check its Output log, then retry Wingman: Sync Models.`);
 	}
-	waitingForModelProvider = false;
+	modelSync.waitingForProvider = false;
 }
 
 function isModelProviderUnavailable(message: string): boolean {
@@ -375,10 +433,10 @@ async function languageModelsFiles(context: vscode.ExtensionContext): Promise<vs
 	return files;
 }
 
-async function listModelIds(baseUrl: string, apiKey: string): Promise<string[]> {
+async function listModelIds(baseUrl: string, apiKey: string, signal: AbortSignal): Promise<string[]> {
 	const response = await fetch(`${baseUrl}/models`, {
 		headers: { 'Authorization': `Bearer ${apiKey}` },
-		signal: AbortSignal.timeout(10_000),
+		signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
 	});
 
 	if (!response.ok) {
