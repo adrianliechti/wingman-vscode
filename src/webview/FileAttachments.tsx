@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { FileAttachment, FileSearch } from '../chatProtocol';
 import { fileHref, fileKey, fileLabel } from './attachments';
-import { CrossIcon } from './icons';
+import { CrossIcon, FileIcon } from './icons';
 import { Link } from './Markdown';
 
 export type FileHost = {
@@ -207,7 +207,8 @@ export function useFileAttachments(host: FileHost, input: RefObject<HTMLTextArea
 						const label = editor ? `Current ${file.selection ? 'selection' : 'file'} · ${fileLabel(file)}` : file.label;
 						return <li key={editor ? 'current-editor' : file.uri} id={`${listId}-${index}`} role="option" aria-selected={index === selected}
 							title={label} onMouseDown={event => event.preventDefault()} onClick={() => { void accept(option); }}>
-							{label}
+							<FileIcon />
+							<span>{label}</span>
 						</li>;
 					})}
 				</ul>
@@ -222,6 +223,7 @@ export function AttachmentChips({ items }: { items: { label: string, href?: stri
 		<ul className="attachments" aria-label="Attachments">
 			{items.map((item, index) => (
 				<li key={index} className="attachment" title={item.label}>
+					<FileIcon />
 					{item.href ? <Link href={item.href}>{item.label}</Link> : <span>{item.label}</span>}
 					{item.remove && <button type="button" className="icon-button" aria-label={`Remove ${item.label}`} disabled={item.disabled} onClick={item.remove}><CrossIcon /></button>}
 				</li>

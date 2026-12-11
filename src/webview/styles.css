@@ -1,9 +1,25 @@
-/* The panel takes its colors and fonts from the editor's theme variables. */
+/*
+ * The panel takes its colors, sizes and fonts from the editor's theme
+ * variables, and follows the look of VS Code's own chat. Corners follow the
+ * three tiers of VS Code's modern UI: large for what floats above the panel
+ * (menus, popups) and for the message box and cards, medium for containers
+ * within it (bubbles, code), small for controls (buttons, rows, chips).
+ */
 :root {
 	--border: var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+	--subtle-border: var(--vscode-chat-requestBorder, var(--border));
 	--muted: var(--vscode-descriptionForeground);
+	--icon: var(--vscode-icon-foreground, var(--muted));
+	--hover: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
 	--code-background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
 	--mono: var(--vscode-editor-font-family, monospace);
+	--radius-s: var(--vscode-cornerRadius-small, 4px);
+	--radius-m: var(--vscode-cornerRadius-medium, 6px);
+	--radius-l: var(--vscode-cornerRadius-large, 8px);
+	--stroke: var(--vscode-strokeThickness, 1px);
+	--small: var(--vscode-fontSize-label2, 11px);
+	--control: 22px;
+	--gutter: 16px;
 }
 
 html,
@@ -22,10 +38,45 @@ body,
 	color-scheme: dark;
 }
 
+/*
+ * VS Code's default webview styles give scrollbars a track in the editor's
+ * color, a strip that shows on a side bar of another color. Here the track is
+ * clear and the thumb is rounded, as in the modern UI. (Chromium does not
+ * repaint a thumb when hover begins, so it cannot appear only on hover.)
+ */
+html {
+	scrollbar-color: auto;
+}
+
+::-webkit-scrollbar {
+	width: 10px;
+	height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	border: 2px solid transparent;
+	border-radius: var(--radius-l);
+	background-clip: padding-box;
+	background-color: var(--vscode-scrollbarSlider-background);
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background-color: var(--vscode-scrollbarSlider-hoverBackground);
+}
+
+::-webkit-scrollbar-thumb:active {
+	background-color: var(--vscode-scrollbarSlider-activeBackground);
+}
+
 body {
 	margin: 0;
 	padding: 0;
-	color: var(--vscode-foreground);
+	color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
 	font-family: var(--vscode-font-family);
 	font-size: var(--vscode-font-size);
 	line-height: 1.5;
@@ -40,41 +91,68 @@ body {
 
 /* Transcript */
 
-.transcript {
+.transcript-frame {
+	position: relative;
+	display: flex;
 	flex: 1;
 	min-height: 0;
+}
+
+.transcript {
+	flex: 1;
+	min-width: 0;
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
-	padding: 12px 14px 8px;
+	gap: 20px;
+	padding: 14px var(--gutter) 10px;
 }
 
 .turn {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: 10px;
 	min-width: 0;
 }
 
 .user {
 	align-self: flex-end;
-	max-width: 88%;
-	padding: 6px 10px;
-	border-radius: 10px;
+	max-width: 90%;
+	padding: 6px 11px;
+	border-radius: var(--radius-m);
 	background: var(--vscode-chat-requestBubbleBackground, var(--vscode-editor-inactiveSelectionBackground, var(--code-background)));
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
 
+/* The turn's first answer sits a little apart from the question. */
+.turn > .user {
+	margin-bottom: 2px;
+}
+
+.vscode-high-contrast .user {
+	border: var(--stroke) solid var(--vscode-chat-requestBorder, var(--vscode-contrastBorder));
+}
+
+.queued-message {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 3px;
+	margin-top: -8px;
+}
+
 .user.queued {
-	opacity: 0.6;
-	outline: 1px dashed var(--border);
+	opacity: 0.65;
+}
+
+.queued-label {
+	color: var(--muted);
+	font-size: var(--small);
 }
 
 .note,
-.hint,
-.working {
+.hint {
 	margin: 0;
 	color: var(--muted);
 	font-size: 0.92em;
@@ -83,12 +161,69 @@ body {
 .working {
 	display: flex;
 	align-items: center;
-	gap: 7px;
+	gap: 6px;
+	margin: 0;
+	color: var(--muted);
 }
+
+/* Text that something is under way, lit by a highlight passing over it. */
+.shimmer {
+	background: linear-gradient(90deg,
+			var(--muted) 0%,
+			var(--muted) 35%,
+			var(--vscode-chat-thinkingShimmer, var(--vscode-foreground)) 50%,
+			var(--muted) 65%,
+			var(--muted) 100%);
+	background-size: 300% 100%;
+	background-clip: text;
+	-webkit-background-clip: text;
+	-webkit-text-fill-color: transparent;
+	animation: shimmer 2.2s linear infinite;
+}
+
+@keyframes shimmer {
+	from {
+		background-position: 100% 0;
+	}
+
+	to {
+		background-position: 0 0;
+	}
+}
+
+.scroll-down {
+	position: absolute;
+	z-index: 2;
+	bottom: 10px;
+	left: 50%;
+	display: grid;
+	place-items: center;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	transform: translateX(-50%);
+	border: var(--stroke) solid var(--vscode-input-border, var(--border));
+	border-radius: 50%;
+	background: var(--vscode-editorWidget-background, var(--vscode-input-background));
+	box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
+	color: var(--vscode-foreground);
+	cursor: pointer;
+}
+
+.scroll-down:hover {
+	background: var(--vscode-list-hoverBackground, var(--hover));
+}
+
+.scroll-down:focus-visible {
+	outline: var(--stroke) solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}
+
+/* Welcome */
 
 .welcome {
 	margin: auto;
-	max-width: 26rem;
+	max-width: 300px;
 	padding: 24px 12px;
 	text-align: center;
 	color: var(--muted);
@@ -96,18 +231,56 @@ body {
 
 .welcome-icon {
 	display: block;
-	margin: 0 auto 6px;
+	margin: 0 auto 10px;
 }
 
 .welcome h1 {
 	margin: 0 0 6px;
 	color: var(--vscode-foreground);
-	font-size: 1.35em;
-	font-weight: 600;
+	font-size: 1.15em;
+	font-weight: var(--vscode-fontWeight-semiBold, 600);
 }
 
 .welcome p {
 	margin: 0 0 10px;
+}
+
+.welcome .button {
+	margin: 2px 0 12px;
+}
+
+.welcome-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.welcome-tips {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	margin: 18px 0 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--vscode-fontSize-label1, 12px);
+}
+
+kbd {
+	display: inline-block;
+	min-width: 1.1em;
+	padding: 0 4px;
+	border: var(--stroke) solid var(--vscode-keybindingLabel-border, var(--border));
+	border-bottom-color: var(--vscode-keybindingLabel-bottomBorder, var(--border));
+	border-radius: 3px;
+	box-shadow: inset 0 -1px 0 var(--vscode-widget-shadow, transparent);
+	background: var(--vscode-keybindingLabel-background, transparent);
+	color: var(--vscode-keybindingLabel-foreground, var(--vscode-foreground));
+	font-family: inherit;
+	font-size: var(--small);
+	line-height: 16px;
+	text-align: center;
+	vertical-align: 1px;
 }
 
 /* Shown only when the first connection attempt did not succeed at once. */
@@ -122,17 +295,63 @@ body {
 	}
 }
 
+.banner {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 8px 10px;
+	border: var(--stroke) solid var(--subtle-border);
+	border-radius: var(--radius-m);
+	background: var(--vscode-editorWidget-background, transparent);
+	color: var(--muted);
+}
+
+.banner-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	color: var(--vscode-foreground);
+}
+
+.banner .hint {
+	font-size: var(--small);
+}
+
+.banner .spinner {
+	flex: none;
+	margin-top: 3px;
+}
+
+.banner .button {
+	align-self: flex-start;
+	margin-top: 6px;
+}
+
 .error {
 	display: flex;
 	align-items: flex-start;
-	justify-content: space-between;
 	gap: 6px;
-	padding: 6px 8px;
-	border: 1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
-	border-radius: 6px;
+	padding: 6px 6px 6px 8px;
+	border: var(--stroke) solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
+	border-radius: var(--radius-m);
 	background: var(--vscode-inputValidation-errorBackground, transparent);
 	color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground));
 	overflow-wrap: anywhere;
+}
+
+.error > .icon {
+	margin-top: 2px;
+	color: var(--vscode-errorForeground);
+}
+
+.error-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.error > .icon-button {
+	margin: -1px 0;
 }
 
 /* Markdown */
@@ -156,20 +375,20 @@ body {
 .markdown blockquote,
 .markdown .code,
 .markdown .table-scroll {
-	margin: 0 0 8px;
+	margin: 0 0 10px;
 }
 
 .markdown h1,
 .markdown h2,
 .markdown h3,
 .markdown h4 {
-	margin: 14px 0 6px;
-	font-weight: 600;
+	margin: 18px 0 8px;
+	font-weight: var(--vscode-fontWeight-semiBold, 600);
 	line-height: 1.3;
 }
 
 .markdown h1 {
-	font-size: 1.25em;
+	font-size: 1.3em;
 }
 
 .markdown h2 {
@@ -178,7 +397,7 @@ body {
 
 .markdown h3,
 .markdown h4 {
-	font-size: 1.05em;
+	font-size: 1em;
 }
 
 .markdown ul,
@@ -187,7 +406,11 @@ body {
 }
 
 .markdown li {
-	margin: 2px 0;
+	margin: 3px 0;
+}
+
+.markdown li::marker {
+	color: var(--muted);
 }
 
 .markdown a {
@@ -201,45 +424,77 @@ body {
 }
 
 .markdown blockquote {
-	padding: 0 0 0 10px;
-	border-left: 2px solid var(--border);
+	padding: 0 0 0 12px;
+	border-left: 3px solid var(--vscode-textBlockQuote-border, var(--border));
 	color: var(--muted);
 	background: none;
 }
 
 .markdown hr {
 	border: none;
-	border-top: 1px solid var(--border);
-	margin: 12px 0;
+	border-top: var(--stroke) solid var(--subtle-border);
+	margin: 14px 0;
 }
 
 .markdown :not(pre) > code {
 	padding: 1px 4px;
-	border-radius: 4px;
-	background: var(--code-background);
+	border-radius: var(--radius-s);
+	background: var(--vscode-textPreformat-background, var(--code-background));
 	color: var(--vscode-textPreformat-foreground, inherit);
 	font-family: var(--mono);
-	font-size: 0.92em;
+	font-size: 0.9em;
+}
+
+.markdown a code {
+	color: inherit;
 }
 
 .table-scroll {
 	overflow-x: auto;
+	border: var(--stroke) solid var(--subtle-border);
+	border-radius: var(--radius-m);
+	width: fit-content;
+	max-width: 100%;
 }
 
 .markdown table {
 	border-collapse: collapse;
+	font-size: 0.95em;
 }
 
 .markdown th,
 .markdown td {
-	padding: 3px 8px;
-	border: 1px solid var(--border);
+	padding: 4px 10px;
+	border: var(--stroke) solid var(--subtle-border);
 	text-align: left;
+}
+
+/* The scroll box draws the outer edge. */
+.markdown tr > :first-child {
+	border-left: none;
+}
+
+.markdown tr > :last-child {
+	border-right: none;
+}
+
+.markdown thead tr:first-child > *,
+.markdown table > tr:first-child > * {
+	border-top: none;
+}
+
+.markdown tbody tr:last-child > * {
+	border-bottom: none;
+}
+
+.markdown th {
+	background: var(--code-background);
+	font-weight: var(--vscode-fontWeight-semiBold, 600);
 }
 
 /* A titled code fence comes as a figure; the block's own header shows the title. */
 .markdown figure {
-	margin: 0 0 8px;
+	margin: 0 0 10px;
 }
 
 .markdown figure .code {
@@ -251,8 +506,8 @@ body {
 }
 
 .code {
-	border: 1px solid var(--border);
-	border-radius: 6px;
+	border: var(--stroke) solid var(--subtle-border);
+	border-radius: var(--radius-m);
 	background: var(--code-background);
 	overflow: hidden;
 }
@@ -261,10 +516,21 @@ body {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 1px 4px 1px 10px;
-	border-bottom: 1px solid var(--border);
+	min-height: 24px;
+	padding: 0 3px 0 10px;
 	color: var(--muted);
-	font-size: 0.85em;
+	font-size: var(--small);
+}
+
+/* The copy button shows where the pointer or focus is. */
+.code-header .icon-button {
+	opacity: 0;
+	transition: opacity 0.1s ease;
+}
+
+.code:hover .code-header .icon-button,
+.code-header .icon-button:focus-visible {
+	opacity: 1;
 }
 
 .code pre,
@@ -272,11 +538,12 @@ pre.plain {
 	margin: 0;
 	font-family: var(--mono);
 	font-size: var(--vscode-editor-font-size, 0.92em);
-	line-height: 1.45;
+	line-height: 1.5;
+	tab-size: 4;
 }
 
 .code pre {
-	padding: 8px 10px;
+	padding: 2px 12px 10px;
 	overflow-x: auto;
 	background: none;
 }
@@ -359,13 +626,41 @@ pre.plain {
 	text-align: right;
 }
 
-/* Reasoning and tool calls fold away */
+/*
+ * Reasoning and tool calls are rows of the turn's activity. Each folds its
+ * details away; an open row's details hang from a rail below its icon.
+ */
+
+.fold {
+	position: relative;
+	min-width: 0;
+}
+
+/* Rows of one run sit closer than the turn's other parts. */
+.fold + .fold {
+	margin-top: -6px;
+}
+
+.fold[open]::after {
+	content: '';
+	position: absolute;
+	top: 22px;
+	bottom: 4px;
+	left: calc(var(--gutter) / 2 - 0.5px);
+	width: var(--stroke);
+	background: var(--subtle-border);
+	pointer-events: none;
+}
 
 .fold > summary {
 	display: flex;
 	align-items: center;
 	gap: 6px;
+	width: fit-content;
+	max-width: 100%;
 	min-width: 0;
+	padding: 1px 4px 1px 0;
+	border-radius: var(--radius-s);
 	color: var(--muted);
 	cursor: pointer;
 	list-style: none;
@@ -376,76 +671,139 @@ pre.plain {
 	display: none;
 }
 
-.fold > summary:hover {
+.fold > summary:hover,
+.fold[open] > summary {
 	color: var(--vscode-foreground);
 }
 
 .fold > summary:focus-visible {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: 2px;
-	border-radius: 3px;
+	outline: var(--stroke) solid var(--vscode-focusBorder);
+	outline-offset: 1px;
 }
 
-.reasoning[open] > summary .icon {
-	transform: rotate(90deg);
+.fold-icon {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: var(--gutter);
+	height: var(--gutter);
+	color: var(--icon);
 }
 
-.tool[data-failed] > summary .icon {
+.fold-icon .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.tool[data-failed] .fold-icon {
 	color: var(--vscode-errorForeground);
 }
 
-.tool-title {
+.fold-label {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.tool-title .markdown,
-.tool-title .markdown p {
+.fold-label .markdown,
+.fold-label .markdown p {
 	display: inline;
 	margin: 0;
 }
 
+.fold-label .markdown code {
+	padding: 0;
+	background: none;
+	color: inherit;
+	font-size: 0.9em;
+}
+
 .tool-subject {
-	opacity: 0.75;
+	opacity: 0.7;
+}
+
+.fold-chevron {
+	width: 12px;
+	height: 12px;
+	opacity: 0;
+	transition: opacity 0.1s ease, transform 0.15s ease;
+}
+
+.fold > summary:hover .fold-chevron,
+.fold > summary:focus-visible .fold-chevron,
+.fold[open] > summary .fold-chevron {
+	opacity: 1;
+}
+
+.fold[open] > summary .fold-chevron {
+	transform: rotate(90deg);
 }
 
 .fold-body {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	margin: 6px 0 2px 7px;
-	padding-left: 12px;
-	border-left: 1px solid var(--border);
+	margin: 6px 0 4px;
+	padding-left: calc(var(--gutter) + 6px);
 	color: var(--muted);
 	font-size: 0.95em;
 }
 
 pre.plain {
 	max-height: 240px;
-	padding: 6px 8px;
-	border-radius: 4px;
+	padding: 6px 10px;
+	border: var(--stroke) solid var(--subtle-border);
+	border-radius: var(--radius-m);
 	background: var(--code-background);
 	color: var(--vscode-foreground);
+	font-size: var(--small);
 	overflow: auto;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
 
 .files {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
+.files li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
 .files a {
+	overflow: hidden;
 	color: var(--vscode-textLink-foreground);
 	text-decoration: none;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .files a:hover {
 	text-decoration: underline;
+}
+
+.files .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.added {
+	color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-charts-green));
+	font-size: var(--small);
+}
+
+.removed {
+	color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-charts-red));
+	font-size: var(--small);
 }
 
 /* Approvals and questions */
@@ -453,28 +811,70 @@ pre.plain {
 .card {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
 	margin: 0;
-	padding: 10px;
-	border: 1px solid var(--vscode-focusBorder, var(--border));
-	border-radius: 8px;
+	border: var(--stroke) solid var(--vscode-input-border, var(--subtle-border));
+	border-radius: var(--radius-l);
 	background: var(--vscode-editorWidget-background, transparent);
+	overflow: hidden;
+}
+
+.card:focus-within {
+	border-color: var(--vscode-focusBorder);
+}
+
+.card-header {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: var(--stroke) solid var(--subtle-border);
+}
+
+.card-header > .icon {
+	margin-top: 2px;
+}
+
+.approval .card-header > .icon {
+	color: var(--vscode-notificationsWarningIcon-foreground, var(--vscode-editorWarning-foreground, var(--icon)));
+}
+
+.question .card-header > .icon {
+	color: var(--vscode-textLink-foreground, var(--icon));
 }
 
 .card-title {
-	font-weight: 600;
+	flex: 1;
+	min-width: 0;
+	font-weight: var(--vscode-fontWeight-semiBold, 600);
+	overflow-wrap: anywhere;
+}
+
+.card-body {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px 12px 0;
+}
+
+.card-body:empty {
+	display: none;
+}
+
+.card-body p {
+	margin: 0;
 }
 
 .card-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
+	padding: 10px 12px 12px;
 }
 
 .field {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 6px;
 	margin: 0;
 	padding: 0;
 	border: none;
@@ -483,44 +883,151 @@ pre.plain {
 
 .field legend {
 	padding: 0;
-	margin-bottom: 4px;
+	margin-bottom: 6px;
+}
+
+.choices {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0 -8px;
 }
 
 .choice {
 	display: flex;
-	flex-direction: row;
-	align-items: baseline;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 5px 8px;
+	border-radius: var(--radius-m);
+	cursor: pointer;
+}
+
+.choice:hover {
+	background: var(--vscode-list-hoverBackground, var(--hover));
+}
+
+/* A lone yes-or-no question lines up with the rows of a list. */
+.card-body > .choice {
+	margin: 0 -8px;
+}
+
+.choices .choice:has(input:checked) {
+	background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground, var(--hover)));
+	color: var(--vscode-list-inactiveSelectionForeground, inherit);
+}
+
+.choice:has(input:focus-visible) {
+	outline: var(--stroke) solid var(--vscode-focusBorder);
+	outline-offset: calc(-1 * var(--stroke));
+}
+
+/* Radio buttons and checkboxes drawn like VS Code's checkboxes, in the theme's checkbox colors. */
+.choice input {
+	appearance: none;
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin: 2px 0 0;
+	border: var(--stroke) solid var(--vscode-checkbox-border, var(--vscode-input-border, var(--border)));
+	border-radius: 3px;
+	background: var(--vscode-checkbox-background, var(--vscode-input-background));
+	color: var(--vscode-checkbox-foreground, var(--vscode-foreground));
+	cursor: pointer;
+	outline: none;
+}
+
+.choice input[type="radio"] {
+	border-radius: 50%;
+}
+
+.choice input[type="radio"]:checked::after {
+	content: '';
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.choice input[type="checkbox"]:checked::after {
+	content: '';
+	width: 4px;
+	height: 8px;
+	margin-top: -2px;
+	border: solid currentColor;
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(45deg);
+}
+
+/* High contrast themes mark the chosen row with an outline. */
+.vscode-high-contrast .choices .choice:has(input:checked) {
+	outline: var(--stroke) dotted var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: calc(-1 * var(--stroke));
+}
+
+.choice-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.choice-label {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
 	gap: 6px;
 }
 
-.choice input {
-	margin: 0;
-	accent-color: var(--vscode-button-background);
+.choice-description {
+	color: var(--muted);
+	font-size: 0.92em;
+}
+
+.choice:has(input:checked) .choice-description {
+	color: inherit;
+	opacity: 0.8;
+}
+
+.badge {
+	padding: 0 6px;
+	border: var(--stroke) solid var(--vscode-contrastBorder, transparent);
+	border-radius: var(--radius-s);
+	background: var(--vscode-badge-background);
+	color: var(--vscode-badge-foreground);
+	font-size: var(--vscode-fontSize-label3, 10px);
+	line-height: 16px;
 }
 
 .input {
-	padding: 4px 6px;
-	border: 1px solid var(--vscode-input-border, var(--border));
-	border-radius: 4px;
+	padding: 4px 8px;
+	border: var(--stroke) solid var(--vscode-input-border, var(--border));
+	border-radius: var(--radius-s);
 	background: var(--vscode-input-background);
 	color: var(--vscode-input-foreground);
 	font: inherit;
 }
 
+.input::placeholder {
+	color: var(--vscode-input-placeholderForeground);
+}
+
 .input:focus {
-	outline: 1px solid var(--vscode-focusBorder);
+	outline: var(--stroke) solid var(--vscode-focusBorder);
 	outline-offset: -1px;
 }
 
 /* Controls */
 
 .button {
-	padding: 4px 11px;
-	border: 1px solid var(--vscode-button-border, transparent);
-	border-radius: 4px;
+	padding: 3px 12px;
+	border: var(--stroke) solid var(--vscode-button-border, transparent);
+	border-radius: var(--radius-s);
 	background: var(--vscode-button-background);
 	color: var(--vscode-button-foreground);
 	font: inherit;
+	line-height: 18px;
 	cursor: pointer;
 }
 
@@ -529,6 +1036,7 @@ pre.plain {
 }
 
 .button.secondary {
+	border-color: var(--vscode-button-secondaryBorder, var(--vscode-contrastBorder, transparent));
 	background: var(--vscode-button-secondaryBackground);
 	color: var(--vscode-button-secondaryForeground);
 }
@@ -544,46 +1052,69 @@ pre.plain {
 
 .button:focus-visible,
 .icon-button:focus-visible {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: 2px;
+	outline: var(--stroke) solid var(--vscode-focusBorder);
+	outline-offset: 1px;
 }
 
 .button.round {
 	display: grid;
 	place-items: center;
 	flex: none;
-	width: 26px;
-	height: 26px;
+	width: var(--control);
+	height: var(--control);
 	padding: 0;
 	border-radius: 50%;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.button.round .icon {
+	width: 14px;
+	height: 14px;
+}
+
+/* An unfilled button until there is something to send. */
+.button.round:disabled {
+	border-color: transparent;
+	background: transparent;
+	color: var(--icon);
+	opacity: 0.6;
 }
 
 .icon-button {
-	display: inline-flex;
+	display: inline-grid;
+	place-items: center;
 	flex: none;
-	padding: 3px;
+	width: var(--control);
+	height: var(--control);
+	padding: 0;
 	border: none;
-	border-radius: 4px;
+	border-radius: var(--radius-s);
 	background: none;
-	color: inherit;
+	color: var(--icon);
 	cursor: pointer;
 }
 
-.icon-button:hover {
-	background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+.icon-button:hover:not(:disabled) {
+	background: var(--hover);
+	color: var(--vscode-foreground);
+}
+
+.icon-button:disabled {
+	opacity: 0.45;
+	cursor: default;
 }
 
 .icon {
 	flex: none;
-	transition: transform 0.1s ease;
 }
 
 .spinner {
 	display: inline-block;
 	flex: none;
-	width: 11px;
-	height: 11px;
-	margin: 0 2.5px;
+	box-sizing: border-box;
+	width: 12px;
+	height: 12px;
+	margin: 0 2px;
 	border: 1.5px solid currentColor;
 	border-right-color: transparent;
 	border-radius: 50%;
@@ -594,15 +1125,6 @@ pre.plain {
 	to {
 		transform: rotate(360deg);
 	}
-}
-
-/* The editor's own setting for reduced motion. */
-.vscode-reduce-motion .spinner {
-	animation-duration: 3s;
-}
-
-.vscode-reduce-motion .icon {
-	transition: none;
 }
 
 /* Composer */
@@ -616,10 +1138,66 @@ pre.plain {
 
 .input-box {
 	position: relative;
-	padding: 7px 6px 5px 9px;
-	border: 1px solid var(--vscode-input-border, var(--border));
-	border-radius: 8px;
+	padding: 8px 6px 6px 10px;
+	border: var(--stroke) solid var(--vscode-input-border, var(--border));
+	border-radius: var(--radius-l);
 	background: var(--vscode-input-background);
+	cursor: text;
+	transition: border-color 0.15s ease;
+}
+
+.input-box:focus-within {
+	border-color: var(--vscode-focusBorder);
+}
+
+/*
+ * The working border: a ring the shape of the box, masked from a conic
+ * gradient that turns behind it.
+ */
+.working-border {
+	position: absolute;
+	z-index: 1;
+	inset: calc(-1 * var(--stroke));
+	padding: var(--stroke);
+	border-radius: inherit;
+	container-type: size;
+	overflow: clip;
+	-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+	mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+	-webkit-mask-composite: xor;
+	mask-composite: exclude;
+	pointer-events: none;
+	animation: appear 0.35s ease both;
+}
+
+.working-border::before {
+	--comet: var(--vscode-chat-inputWorkingBorderColor1, var(--vscode-progressBar-background, var(--vscode-focusBorder)));
+	content: '';
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	/* Covers the ring's diagonal at every angle. */
+	width: calc(100cqw + 100cqh);
+	aspect-ratio: 1;
+	transform: translate(-50%, -50%);
+	background: conic-gradient(from 135deg,
+			transparent 0deg,
+			color-mix(in srgb, var(--comet) 90%, transparent) 20deg,
+			var(--comet) 30deg,
+			color-mix(in srgb, var(--comet) 60%, transparent) 50deg,
+			transparent 90deg,
+			transparent 360deg);
+	animation: orbit 3.5s linear infinite;
+}
+
+@keyframes orbit {
+	from {
+		transform: translate(-50%, -50%) rotate(0deg);
+	}
+
+	to {
+		transform: translate(-50%, -50%) rotate(360deg);
+	}
 }
 
 .attachments {
@@ -633,43 +1211,66 @@ pre.plain {
 }
 
 .user .attachments {
-	margin: 6px 0 0;
+	justify-content: flex-end;
+	margin: 6px 0 2px;
 }
 
 .attachment {
 	display: inline-flex;
 	align-items: center;
-	gap: 2px;
+	gap: 4px;
 	max-width: 100%;
 	min-width: 0;
-	padding: 2px 5px;
-	border: 1px solid var(--border);
-	border-radius: 4px;
-	font-size: 0.9em;
+	height: 20px;
+	padding: 0 6px;
+	border: var(--stroke) solid var(--subtle-border);
+	border-radius: var(--radius-s);
+	background: var(--vscode-input-background, transparent);
+	font-size: var(--small);
+	line-height: 18px;
+}
+
+.attachment > .icon {
+	width: 12px;
+	height: 12px;
+	color: var(--icon);
 }
 
 .attachment :is(a, span) {
 	overflow: hidden;
+	color: var(--vscode-foreground);
+	text-decoration: none;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
+.attachment a:hover {
+	text-decoration: underline;
+}
+
 .attachment .icon-button {
-	width: 20px;
-	height: 20px;
-	padding: 2px;
+	width: 16px;
+	height: 16px;
+	margin-right: -4px;
+}
+
+.attachment .icon-button .icon {
+	width: 12px;
+	height: 12px;
 }
 
 .file-suggestions {
 	position: absolute;
-	z-index: 1;
+	z-index: 3;
 	inset-inline: 0;
 	bottom: calc(100% + 4px);
 	overflow: auto;
-	max-height: min(220px, 42vh);
-	border: 1px solid var(--vscode-editorSuggestWidget-border, var(--border));
-	border-radius: 5px;
+	max-height: min(240px, 42vh);
+	padding: 4px;
+	border: var(--stroke) solid var(--vscode-editorSuggestWidget-border, var(--border));
+	border-radius: var(--radius-l);
 	background: var(--vscode-editorSuggestWidget-background);
+	box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.25));
 	color: var(--vscode-editorSuggestWidget-foreground);
 }
 
@@ -681,14 +1282,31 @@ pre.plain {
 
 .file-suggestions li,
 .file-search-status {
-	padding: 4px 8px;
+	padding: 3px 6px;
+}
+
+.file-search-status {
+	color: var(--muted);
 }
 
 .file-suggestions li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	border-radius: var(--radius-s);
+	cursor: pointer;
+}
+
+.file-suggestions li > span {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	cursor: pointer;
+}
+
+.file-suggestions li > .icon {
+	width: 14px;
+	height: 14px;
+	color: var(--icon);
 }
 
 .file-suggestions li[aria-selected="true"] {
@@ -696,13 +1314,12 @@ pre.plain {
 	color: var(--vscode-editorSuggestWidget-selectedForeground);
 }
 
-.file-suggestions li:hover {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: -1px;
+.file-suggestions li[aria-selected="true"] > .icon {
+	color: inherit;
 }
 
-.input-box:focus-within {
-	border-color: var(--vscode-focusBorder);
+.file-suggestions li:hover:not([aria-selected="true"]) {
+	background: var(--vscode-list-hoverBackground, var(--hover));
 }
 
 .input-box textarea {
@@ -728,7 +1345,7 @@ pre.plain {
 	align-items: center;
 	gap: 2px;
 	min-width: 0;
-	margin: 5px 0 0 -4px;
+	margin: 6px 0 0 -4px;
 }
 
 .spacer {
@@ -739,45 +1356,174 @@ pre.plain {
 	position: relative;
 	display: inline-flex;
 	min-width: 0;
-	border-radius: 4px;
-	color: var(--muted);
 }
 
-.picker:hover,
-.picker:focus-within {
-	background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
-	color: var(--vscode-foreground);
-}
-
-.picker select {
-	appearance: none;
-	/* As wide as the chosen value, not as the longest one offered. */
-	field-sizing: content;
+.picker-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
 	min-width: 0;
-	max-width: 10.5rem;
-	padding: 2px 16px 2px 5px;
+	max-width: 11rem;
+	height: var(--control);
+	padding: 0 4px 0 6px;
 	border: none;
-	outline: none;
-	background: transparent;
-	color: inherit;
+	border-radius: var(--radius-s);
+	background: none;
+	color: var(--icon);
 	font: inherit;
-	font-size: 0.92em;
-	text-overflow: ellipsis;
+	font-size: var(--vscode-fontSize-label1, 12px);
 	cursor: pointer;
 }
 
-.picker option {
-	background: var(--vscode-dropdown-background);
-	color: var(--vscode-dropdown-foreground);
+.picker-button:hover:not(:disabled),
+.picker-button[aria-expanded="true"] {
+	background: var(--hover);
+	color: var(--vscode-foreground);
 }
 
-.picker::after {
-	content: '';
-	position: absolute;
-	top: 50%;
-	right: 5px;
-	margin-top: -1px;
-	border: 3.5px solid transparent;
-	border-top-color: currentColor;
-	pointer-events: none;
+.picker-button:focus-visible {
+	outline: var(--stroke) solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.picker-button:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.picker-value {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.picker-button > .icon {
+	width: 12px;
+	height: 12px;
+	opacity: 0.8;
+	transition: transform 0.15s ease;
+}
+
+.picker-button[aria-expanded="true"] > .icon {
+	transform: rotate(180deg);
+}
+
+/* The open list, drawn like VS Code's own menus. */
+.menu {
+	position: fixed;
+	z-index: 10;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	max-width: calc(100vw - 16px);
+	padding: 4px;
+	border: var(--stroke) solid var(--vscode-editorHoverWidget-border, var(--vscode-widget-border, var(--border)));
+	border-radius: var(--radius-l);
+	background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+	box-shadow: 0 8px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+	color: var(--vscode-menu-foreground, var(--vscode-foreground));
+	cursor: default;
+	transform-origin: bottom left;
+	animation: menu-open 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.menu[data-side="bottom"] {
+	transform-origin: top left;
+}
+
+@keyframes menu-open {
+	from {
+		opacity: 0;
+		transform: scale(0.97);
+	}
+}
+
+.menu-header {
+	padding: 3px 12px 3px 6px;
+	color: var(--muted);
+	font-size: var(--small);
+	font-weight: var(--vscode-fontWeight-semiBold, 600);
+}
+
+.menu ul {
+	flex: 1;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	overflow-y: auto;
+	outline: none;
+	list-style: none;
+}
+
+.menu li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 24px;
+	padding: 0 12px 0 6px;
+	border-radius: var(--radius-s);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.menu li > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.menu li > .icon {
+	width: 14px;
+	height: 14px;
+	visibility: hidden;
+}
+
+.menu li[aria-selected="true"] > .icon {
+	visibility: visible;
+}
+
+.menu li[data-active] {
+	outline: var(--stroke) dashed var(--vscode-contrastActiveBorder, transparent);
+	outline-offset: calc(-1 * var(--stroke));
+	background: var(--vscode-list-hoverBackground, var(--hover));
+	color: var(--vscode-list-hoverForeground, inherit);
+}
+
+.menu ul[data-keyboard] li[data-active] {
+	outline: var(--stroke) solid var(--vscode-menu-selectionBorder, var(--vscode-contrastActiveBorder, transparent));
+}
+
+/* Motion follows the editor's own setting and the system's: the working border stands still. */
+.vscode-reduce-motion .spinner,
+.vscode-reduce-motion .shimmer {
+	animation-duration: 6s;
+}
+
+.vscode-reduce-motion .working-border::before {
+	animation: none;
+	background: color-mix(in srgb, var(--comet) 70%, transparent);
+}
+
+.vscode-reduce-motion :is(.fold-chevron, .code-header .icon-button, .button.round, .input-box, .picker-button > .icon) {
+	transition: none;
+}
+
+.vscode-reduce-motion .menu {
+	animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+	.spinner,
+	.shimmer {
+		animation-duration: 6s;
+	}
+
+	.working-border::before {
+		animation: none;
+		background: color-mix(in srgb, var(--comet) 70%, transparent);
+	}
+
+	.menu {
+		animation: none;
+	}
 }
